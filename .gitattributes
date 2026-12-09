@@ -1,0 +1,3 @@
+# keep the input data byte-identical on every platform
+data/** -text
+*.parquet binary

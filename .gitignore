@@ -1,0 +1,20 @@
+# outputs written when the pipeline runs
+results_131/
+results_117/
+_ckpt_131/
+_ckpt_117/
+data/diann/*/report_arrow/
+Figures/
+*.html
+*_files/
+
+# R session files
+.Rhistory
+.RData
+.RDataTmp*
+.Rproj.user/
+*.Rproj
+
+# OS / editor
+.DS_Store
+Thumbs.db
