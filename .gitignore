@@ -1,19 +1,11 @@
-# outputs written when the pipeline runs
 results/
 _ckpt/
 data/diann/*/report_arrow/
-Figures/
 *.html
 *_files/
-
-# R session files
+Rplots.pdf
 .Rhistory
 .RData
-.RDataTmp*
 .Rproj.user/
-*.Rproj
-
-# OS / editor
 .DS_Store
 Thumbs.db
-Rplots.pdf

@@ -1,22 +1,8 @@
-## run_pipeline.R -- staged runner for Aging_organoids_30weeks_pipeline.Rmd
-## ============================================================================================================
-## Usage (from any folder; the runner works in the folder that contains it):
-##   Rscript run_pipeline.R                    the whole analysis from scratch (same as "all")
-##   Rscript run_pipeline.R all                the whole analysis from scratch
-##   Rscript run_pipeline.R list               the session index (the START / STOP arguments)
-##   Rscript run_pipeline.R START|auto [STOP]  run sessions START..STOP in one R process
-##        START     1-based session index to start at; "auto" = resume after the last checkpoint
-##        STOP      session index to stop after (default: the last session)
-##
-## The code chunks of the Rmd are grouped by their top-level "# Session" header and run in order inside a
-## dedicated environment; that environment is saved to _ckpt/after_NN.RData after every session, so a run can be
-## resumed (`Rscript run_pipeline.R auto`). On resume the checkpoint is loaded first and the preamble and Session 0
-## are re-run, because a checkpoint does not keep the attached packages.
-##
-## The scplainer model fit of Session 6 followed by APCA can fragment the R heap and crash a long process. "all"
-## therefore runs Session 6 in its own R process and, if a step fails, retries it once in a fresh process from the
-## last checkpoint (the fitted model is cached in results/Objects/).
-## ============================================================================================================
+## Runs Aging_organoids_30weeks_pipeline.Rmd session by session, saving a checkpoint to _ckpt/ after each one.
+##   Rscript run_pipeline.R                full run (Session 6 runs in its own R process)
+##   Rscript run_pipeline.R auto           resume after the last checkpoint
+##   Rscript run_pipeline.R list           list the sessions
+##   Rscript run_pipeline.R START [STOP]   run sessions START to STOP
 
 self <- normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1]))
 setwd(dirname(self))

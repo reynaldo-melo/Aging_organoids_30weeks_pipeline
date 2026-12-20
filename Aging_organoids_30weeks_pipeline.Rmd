@@ -28,25 +28,14 @@ knitr::opts_chunk$set(
 )
 ```
 
-<!-- =====================================================================
- PIPELINE OVERVIEW
-
- One notebook for every result of the paper and its supplementary material.
-
-   Sessions 1-3   import, contaminant annotation, cell QC and the histone-to-cytoplasm
-                  nucleus index of every dispensed event (Figures 1, 2E-F, S1A, S2G).
-   Sessions 4-5   the 131 cells that pass the standard QC: protein quantification, the
-                  missing-value structure, the module M5 that is absent from the NA_C3
-                  cells and the evidence that it is the nuclear proteome (Figures 1E, 2,
-                  S1, S2). The 14 nucleus-free particles are then removed (5.6).
-   Sessions 6-10  the 117 remaining cells: compositional model, clustering and the cluster
-                  labels, cell identity, cluster markers and the trajectory (Figures 3-6,
-                  S3-S6).
-   Session 11     Supplementary Tables S2 and S3.
-
- Outputs are written to results/ (Figures/, Tables/, Objects/). Run it with
- `Rscript run_pipeline.R` (see README) or knit the notebook.
- ===================================================================== -->
+<!--
+  Sessions 1-3   import, contaminants, cell QC, nucleus-content index
+  Sessions 4-5   131 QC-passed cells: protein quantification, missing values (Figures 1E, 2, S1, S2);
+                 5.6 removes the 14 nucleus-free particles
+  Sessions 6-10  117 cells: model, clustering, identity, markers, trajectory (Figures 3-6, S3-S6)
+  Session 11     Tables S2 and S3
+  Run with `Rscript run_pipeline.R`. Outputs go to results/.
+-->
 
 # Session 0 — Setup & global parameters
 
