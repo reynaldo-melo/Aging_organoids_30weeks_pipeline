@@ -1,42 +1,39 @@
-## run_pipeline.R -- staged runner for the two analysis notebooks of this repository
+## run_pipeline.R -- staged runner for Aging_organoids_30weeks_pipeline.Rmd
 ## ============================================================================================================
-##   131  Aging_organoids_30weeks_restructured.Rmd      131 cells after the standard QC (run first: the 117-cell
-##                                                     notebook reads its missing-value module M5 and cluster numbering)
-##   117  Aging_organoids_30weeks_restructured_117.Rmd  117 cells after the nucleus gate: the results of the paper
-##
 ## Usage (from any folder; the runner works in the folder that contains it):
-##   Rscript run_pipeline.R all                                 both notebooks from scratch, 131 then 117
-##   Rscript run_pipeline.R 131|117 [START|auto] [STOP] [appendix]
-##        START     1-based session index to start at (default 1); "auto" = resume after the last checkpoint
-##        STOP      session index to stop after (default: the last session before the appendix)
-##        appendix  also run Appendix A (downloads reference datasets; failures there are tolerated)
+##   Rscript run_pipeline.R                    the whole analysis from scratch (same as "all")
+##   Rscript run_pipeline.R all                the whole analysis from scratch
+##   Rscript run_pipeline.R list               the session index (the START / STOP arguments)
+##   Rscript run_pipeline.R START|auto [STOP]  run sessions START..STOP in one R process
+##        START     1-based session index to start at; "auto" = resume after the last checkpoint
+##        STOP      session index to stop after (default: the last session)
 ##
 ## The code chunks of the Rmd are grouped by their top-level "# Session" header and run in order inside a
-## dedicated environment; that environment is saved to _ckpt_<131|117>/after_NN.RData after every session, so
-## a run can be resumed (`Rscript run_pipeline.R 117 auto`). On resume the checkpoint is loaded first and the
-## preamble and Session 0 are re-run, because a checkpoint does not keep the attached packages.
+## dedicated environment; that environment is saved to _ckpt/after_NN.RData after every session, so a run can be
+## resumed (`Rscript run_pipeline.R auto`). On resume the checkpoint is loaded first and the preamble and Session 0
+## are re-run, because a checkpoint does not keep the attached packages.
 ##
-## The scplainer model fits (Sessions 6 and 9) followed by APCA / differential analysis can fragment the R heap and
-## crash a long process. "all" therefore runs each heavy session in its own R process and, if a step fails, retries
-## it once in a fresh process from the last checkpoint (the fitted models are cached in results_*/Objects/).
+## The scplainer model fit of Session 6 followed by APCA can fragment the R heap and crash a long process. "all"
+## therefore runs Session 6 in its own R process and, if a step fails, retries it once in a fresh process from the
+## last checkpoint (the fitted model is cached in results/Objects/).
 ## ============================================================================================================
 
 self <- normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1]))
 setwd(dirname(self))
-RMDS  <- c("131" = "Aging_organoids_30weeks_restructured.Rmd", "117" = "Aging_organoids_30weeks_restructured_117.Rmd")
+RMD   <- "Aging_organoids_30weeks_pipeline.Rmd"
+CKDIR <- "_ckpt"
 args  <- commandArgs(trailingOnly = TRUE)
-if (!length(args) || !args[[1]] %in% c("all", "list", names(RMDS)))
-  stop("usage: Rscript run_pipeline.R all | list | 131 [START|auto] [STOP] [appendix] | 117 [START|auto] [STOP] [appendix]")
+if (!length(args)) args <- "all"
+if (!(args[[1]] %in% c("all", "list", "auto") || !is.na(suppressWarnings(as.integer(args[[1]])))))
+  stop("usage: Rscript run_pipeline.R [all] | list | START|auto [STOP]")
 
-is_appendix <- function(h) grepl("^Appendix", h)
-ckdir       <- function(p) paste0("_ckpt_", p)
 latest_ckpt <- function(dir) {
   fs <- list.files(dir, pattern = "^after_\\d+\\.RData$")
   if (!length(fs)) return(0L)
   max(as.integer(sub("^after_(\\d+)\\.RData$", "\\1", fs)))
 }
 
-## ---- parse an Rmd into (header, code) chunks in document order ------------------------------------------------
+## ---- parse the Rmd into (header, code) chunks in document order -----------------------------------------------
 parse_rmd <- function(rmd) {
   lines <- readLines(rmd, warn = FALSE, encoding = "UTF-8")
   chunks <- list(); cur_hdr <- "(preamble)"; i <- 1L; n <- length(lines)
@@ -56,43 +53,37 @@ parse_rmd <- function(rmd) {
   hdrs <- vapply(chunks, function(c) c$hdr, character(1))
   list(chunks = chunks, hdrs = hdrs, sess_order = unique(hdrs))
 }
+P <- parse_rmd(RMD); chunks <- P$chunks; hdrs <- P$hdrs; sess_order <- P$sess_order
+last <- length(sess_order)
 
 ## ============================================================================================================
-## "list": the session index of each notebook (the START / STOP arguments)
+## "list": the session index (the START / STOP arguments)
 ## ============================================================================================================
 if (identical(args[[1]], "list")) {
-  for (p in names(RMDS)) {
-    so <- parse_rmd(RMDS[[p]])$sess_order
-    cat(sprintf("%s  %s\n", p, RMDS[[p]]))
-    for (k in seq_along(so)) cat(sprintf("  [%2d] %s%s\n", k, so[[k]], if (is_appendix(so[[k]])) "   (only with 'appendix')" else ""))
-  }
+  cat(RMD, "\n")
+  for (k in seq_along(sess_order)) cat(sprintf("  [%2d] %s\n", k, sess_order[[k]]))
   quit(status = 0L)
 }
 
 ## ============================================================================================================
-## "all": both notebooks from scratch, one R process per group of sessions
+## "all": from scratch, one R process per group of sessions (Session 6 on its own)
 ## ============================================================================================================
 if (identical(args[[1]], "all")) {
   rscript <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
   t0 <- Sys.time()
-  for (p in names(RMDS)) {
-    unlink(ckdir(p), recursive = TRUE)   # checkpoints of an earlier run must not be resumed; the cached model fits are kept
-    so   <- parse_rmd(RMDS[[p]])$sess_order
-    i6   <- grep("^Session 6\\b", so); i9 <- grep("^Session 9\\b", so)
-    last <- max(which(!is_appendix(so)))
-    groups <- list(c(1L, i6 - 1L), c(i6, i6), c(i6 + 1L, i9 - 1L), c(i9, i9), c(i9 + 1L, last))
-    cat(sprintf("\n=== %s: %s (%d sessions; heavy sessions %d and %d run in their own process)\n", p, RMDS[[p]], last, i6, i9))
-    for (g in groups) {
-      for (attempt in 1:2) {
-        start <- if (attempt == 1L) g[1] else latest_ckpt(ckdir(p)) + 1L
-        if (start > g[2]) break
-        cat(sprintf("--- %s sessions %d-%d (attempt %d), %s\n", p, start, g[2], attempt, format(Sys.time(), "%H:%M:%S")))
-        st <- system2(rscript, c(shQuote(self), p, start, g[2]))
-        if (identical(as.integer(st), 0L)) break
-        if (attempt == 2L) stop(sprintf("%s sessions %d-%d failed twice; see the log above. Resume with: Rscript run_pipeline.R %s auto",
-                                        p, start, g[2], p))
-        cat("--- failed; retrying once in a fresh R process from the last checkpoint\n")
-      }
+  unlink(CKDIR, recursive = TRUE)   # checkpoints of an earlier run must not be resumed; the cached model fit is kept
+  i6 <- grep("^Session 6\\b", sess_order)
+  groups <- list(c(1L, i6 - 1L), c(i6, i6), c(i6 + 1L, last))
+  cat(sprintf("\n=== %s (%d sessions; the scplainer fit, session %d, runs in its own process)\n", RMD, last, i6))
+  for (g in groups) {
+    for (attempt in 1:2) {
+      start <- if (attempt == 1L) g[1] else latest_ckpt(CKDIR) + 1L
+      if (start > g[2]) break
+      cat(sprintf("--- sessions %d-%d (attempt %d), %s\n", start, g[2], attempt, format(Sys.time(), "%H:%M:%S")))
+      st <- system2(rscript, c(shQuote(self), start, g[2]))
+      if (identical(as.integer(st), 0L)) break
+      if (attempt == 2L) stop(sprintf("sessions %d-%d failed twice; see the log above. Resume with: Rscript run_pipeline.R auto", start, g[2]))
+      cat("--- failed; retrying once in a fresh R process from the last checkpoint\n")
     }
   }
   cat(sprintf("\nALL DONE in %.1f h\n", as.numeric(difftime(Sys.time(), t0, units = "hours"))))
@@ -100,24 +91,16 @@ if (identical(args[[1]], "all")) {
 }
 
 ## ============================================================================================================
-## one notebook, staged
+## sessions START..STOP in this process
 ## ============================================================================================================
-PIPE  <- args[[1]]
-RMD   <- RMDS[[PIPE]]
-CKDIR <- ckdir(PIPE)
 dir.create(CKDIR, showWarnings = FALSE)
-rest  <- args[-1]
-START <- if (length(rest) >= 1) { if (identical(rest[[1]], "auto")) latest_ckpt(CKDIR) + 1L else as.integer(rest[[1]]) } else 1L
-STOPa <- if (length(rest) >= 2 && !is.na(suppressWarnings(as.integer(rest[[2]])))) as.integer(rest[[2]]) else NA_integer_
-RUN_APPENDIX <- "appendix" %in% rest
+START <- if (identical(args[[1]], "auto")) latest_ckpt(CKDIR) + 1L else as.integer(args[[1]])
+STOPa <- if (length(args) >= 2 && !is.na(suppressWarnings(as.integer(args[[2]])))) as.integer(args[[2]]) else last
+penv  <- new.env(parent = globalenv())              # pipeline objects, kept apart from the runner's control state
 
-penv <- new.env(parent = globalenv())               # pipeline objects, kept apart from the runner's control state
-P <- parse_rmd(RMD); chunks <- P$chunks; hdrs <- P$hdrs; sess_order <- P$sess_order
-if (is.na(STOPa)) STOPa <- max(which(!is_appendix(sess_order)))
-
-cat(sprintf("%s: %d chunks in %d sessions\n", RMD, length(chunks), length(sess_order)))
+cat(sprintf("%s: %d chunks in %d sessions\n", RMD, length(chunks), last))
 for (k in seq_along(sess_order)) cat(sprintf("  [%2d] %s\n", k, sess_order[[k]]))
-cat(sprintf("Running sessions %d .. %d (appendix = %s)\n\n", START, STOPa, RUN_APPENDIX))
+cat(sprintf("Running sessions %d .. %d\n\n", START, STOPa))
 
 run_one <- function(hdr) {
   code <- unlist(lapply(chunks[hdrs == hdr], function(c) c$code))
@@ -155,14 +138,12 @@ t0 <- Sys.time()
 for (k in seq_along(sess_order)) {
   if (k < START || k > STOPa) next
   hdr <- sess_order[[k]]
-  if (is_appendix(hdr) && !RUN_APPENDIX) { cat(sprintf("[%2d] SKIP  %s\n", k, hdr)); next }
   cat(sprintf("[%2d] RUN   %s\n", k, hdr)); flush.console()
   ts <- Sys.time()
   ok <- run_one(hdr)
   dt <- round(as.numeric(difftime(Sys.time(), ts, units = "secs")), 1)
   if (!ok) {
-    if (is_appendix(hdr)) { cat(sprintf("[%2d] FAIL (tolerated, appendix) %ss\n\n", k, dt)); next }
-    cat(sprintf("\n[%2d] FAILED after %ss; fix the cause and resume with: Rscript run_pipeline.R %s %d\n", k, dt, PIPE, k))
+    cat(sprintf("\n[%2d] FAILED after %ss; fix the cause and resume with: Rscript run_pipeline.R %d\n", k, dt, k))
     quit(status = 1L)
   }
   checkpoint(k)
